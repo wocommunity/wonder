@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
@@ -38,8 +39,6 @@ import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.commons.lang3.CharEncoding;
-import org.apache.log4j.Appender;
-import org.apache.log4j.ConsoleAppender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
@@ -93,7 +92,6 @@ import er.extensions.ERXExtensions;
 import er.extensions.ERXFrameworkPrincipal;
 import er.extensions.appserver.ajax.ERXAjaxApplication;
 import er.extensions.components.ERXAnyField;
-import er.extensions.components.ERXGracefulShutdown;
 import er.extensions.components._private.ERXActiveImage;
 import er.extensions.components._private.ERXWOForm;
 import er.extensions.components._private.ERXWORepetition;
@@ -159,7 +157,7 @@ import er.extensions.statistics.ERXStats;
  * @property er.extensions.ERXComponentActionRedirector.enabled
  * @property er.extensions.ERXApplication.allowMultipleDevInstances
  */
-public abstract class ERXApplication extends ERXAjaxApplication implements ERXGracefulShutdown.GracefulApplication {
+public abstract class ERXApplication extends ERXAjaxApplication {
 	/** logging support */
 	public static final Logger log = LoggerFactory.getLogger(ERXApplication.class);
 
@@ -1020,34 +1018,35 @@ public abstract class ERXApplication extends ERXAjaxApplication implements ERXGr
 
 		private void reportErrors() {
 			StringBuilder sb = new StringBuilder();
-			String message = null;
-			NSArray<String> keys = ERXArrayUtilities.sortedArraySortedWithKey(packages.allKeys(), "toString");
-			for (Enumeration<String> enumerator = keys.objectEnumerator(); enumerator.hasMoreElements();) {
-				String packageName = enumerator.nextElement();
+
+			Set<String> sortedPackageNames = new TreeSet<>(packages.allKeys());
+			for (String packageName : sortedPackageNames) {
 				NSMutableArray<String> bundles = packages.objectForKey(packageName);
 				if (bundles.count() > 1) {
 					sb.append('\t').append(packageName).append("->").append(bundles).append('\n');
 				}
 			}
-			message = sb.toString();
-			if (message.length() > 0) {
-				startupLog.debug("The following packages appear multiple times:\n" + message);
+
+			if (sb.length() > 0) {
+				startupLog.debug("The following packages appear multiple times:\n" + sb);
 			}
-			sb = new StringBuilder();
-			NSMutableSet<String> classPackages = new NSMutableSet<>();
-			keys = ERXArrayUtilities.sortedArraySortedWithKey(classes.allKeys(), "toString");
-			for (Enumeration<String> enumerator = keys.objectEnumerator(); enumerator.hasMoreElements();) {
-				String className = enumerator.nextElement();
+
+			sb.setLength(0);
+
+			Set<String> classPackages = new HashSet<String>();
+			Set<String> sortedClassNames = new TreeSet<String>(classes.allKeys());
+
+			for (String className : sortedClassNames) {
 				String packageName = className.replaceAll("/[^/]+?$", "");
 				NSMutableSet<Entry> bundles = classes.objectForKey(className);
-				if (bundles.count() > 1 && !classPackages.containsObject(packageName)) {
+
+				if (bundles.count() > 1 && classPackages.add(packageName)) {
 					sb.append('\t').append(packageName).append("->").append(bundles).append('\n');
-					classPackages.addObject(packageName);
 				}
 			}
-			message = sb.toString();
-			if (message.length() > 0) {
-				startupLog.debug("The following packages have different versions, you should remove the version you don't want:\n" + message);
+
+			if (sb.length() > 0) {
+				startupLog.debug("The following packages have different versions, you should remove the version you don't want:\n" + sb);
 			}
 		}
 	}
@@ -1237,10 +1236,6 @@ public abstract class ERXApplication extends ERXAjaxApplication implements ERXGr
 
 		NSNotificationCenter.defaultCenter().addObserver(this, new NSSelector("addBalancerRouteCookieByNotification", new Class[] { NSNotification.class }), WORequestHandler.DidHandleRequestNotification, null);
 
-		// Signal handling support
-		if (ERXGracefulShutdown.isEnabled()) {
-			ERXGracefulShutdown.installHandler();
-		}
 		// AK: this makes it possible to retrieve the creating instance from an
 		// NSData PK.
 		// it should still be unique, as one host can only have one running
@@ -2171,17 +2166,6 @@ public abstract class ERXApplication extends ERXAjaxApplication implements ERXGr
 	public WOResponse createResponseInContext(WOContext context) {
 		WOResponse response = new ERXResponse(context);
 		return response;
-	}
-
-	/**
-	 * Override to perform any last minute cleanup before the application
-	 * terminates. See
-	 * {@link er.extensions.components.ERXGracefulShutdown ERXGracefulShutdown} for where
-	 * this is called if signal handling is enabled. Default implementation
-	 * calls terminate.
-	 */
-	public void gracefulTerminate() {
-		terminate();
 	}
 
 	/**
