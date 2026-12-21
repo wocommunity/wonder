@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
@@ -40,7 +41,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.commons.lang3.CharEncoding;
 import org.apache.log4j.Appender;
 import org.apache.log4j.ConsoleAppender;
-import org.apache.log4j.Logger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -112,6 +114,7 @@ import er.extensions.foundation.ERXRuntimeUtilities;
 import er.extensions.foundation.ERXThreadStorage;
 import er.extensions.foundation.ERXTimestampUtilities;
 import er.extensions.localization.ERXLocalizer;
+import er.extensions.logging.ERXNSLogSlf4jBridge;
 import er.extensions.migration.ERXMigrator;
 import er.extensions.statistics.ERXStats;
 
@@ -158,16 +161,16 @@ import er.extensions.statistics.ERXStats;
  */
 public abstract class ERXApplication extends ERXAjaxApplication {
 	/** logging support */
-	public static final Logger log = Logger.getLogger(ERXApplication.class);
+	public static final Logger log = LoggerFactory.getLogger(ERXApplication.class);
 
 	/** request logging support */
-	public static final Logger requestHandlingLog = Logger.getLogger("er.extensions.ERXApplication.RequestHandling");
+	public static final Logger requestHandlingLog = LoggerFactory.getLogger("er.extensions.ERXApplication.RequestHandling");
 
 	/** statistic logging support */
-	public static final Logger statsLog = Logger.getLogger("er.extensions.ERXApplication.Statistics");
+	public static final Logger statsLog = LoggerFactory.getLogger("er.extensions.ERXApplication.Statistics");
 
 	/** startup logging support */
-	public static final Logger startupLog = Logger.getLogger("er.extensions.ERXApplication.Startup");
+	public static final Logger startupLog = LoggerFactory.getLogger("er.extensions.ERXApplication.Startup");
 
 	private static boolean wasERXApplicationMainInvoked = false;
 
@@ -1017,34 +1020,35 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 
 		private void reportErrors() {
 			StringBuilder sb = new StringBuilder();
-			String message = null;
-			NSArray<String> keys = ERXArrayUtilities.sortedArraySortedWithKey(packages.allKeys(), "toString");
-			for (Enumeration<String> enumerator = keys.objectEnumerator(); enumerator.hasMoreElements();) {
-				String packageName = enumerator.nextElement();
+
+			Set<String> sortedPackageNames = new TreeSet<>(packages.allKeys());
+			for (String packageName : sortedPackageNames) {
 				NSMutableArray<String> bundles = packages.objectForKey(packageName);
 				if (bundles.count() > 1) {
 					sb.append('\t').append(packageName).append("->").append(bundles).append('\n');
 				}
 			}
-			message = sb.toString();
-			if (message.length() > 0) {
-				startupLog.debug("The following packages appear multiple times:\n" + message);
+
+			if (sb.length() > 0) {
+				startupLog.debug("The following packages appear multiple times:\n" + sb);
 			}
-			sb = new StringBuilder();
-			NSMutableSet<String> classPackages = new NSMutableSet<>();
-			keys = ERXArrayUtilities.sortedArraySortedWithKey(classes.allKeys(), "toString");
-			for (Enumeration<String> enumerator = keys.objectEnumerator(); enumerator.hasMoreElements();) {
-				String className = enumerator.nextElement();
+
+			sb.setLength(0);
+
+			Set<String> classPackages = new HashSet<String>();
+			Set<String> sortedClassNames = new TreeSet<String>(classes.allKeys());
+
+			for (String className : sortedClassNames) {
 				String packageName = className.replaceAll("/[^/]+?$", "");
 				NSMutableSet<Entry> bundles = classes.objectForKey(className);
-				if (bundles.count() > 1 && !classPackages.containsObject(packageName)) {
+
+				if (bundles.count() > 1 && classPackages.add(packageName)) {
 					sb.append('\t').append(packageName).append("->").append(bundles).append('\n');
-					classPackages.addObject(packageName);
 				}
 			}
-			message = sb.toString();
-			if (message.length() > 0) {
-				startupLog.debug("The following packages have different versions, you should remove the version you don't want:\n" + message);
+
+			if (sb.length() > 0) {
+				startupLog.debug("The following packages have different versions, you should remove the version you don't want:\n" + sb);
 			}
 		}
 	}
@@ -1071,6 +1075,10 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 			Thread.currentThread().setContextClassLoader(loader);
 		}
 		ERXConfigurationManager.defaultManager().setCommandLineArguments(argv);
+
+		// Route NSLog through SLF4J before the principal class starts logging.
+		ERXNSLogSlf4jBridge.install();
+
 		ERXFrameworkPrincipal.setUpFrameworkPrincipalClass(ERXExtensions.class);
 		// NSPropertiesCoordinator.loadProperties();
 		
@@ -1176,7 +1184,7 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 		}
 		// ak: telling Log4J to re-init the Console appenders so we get logging
 		// into WOOutputPath again
-		for (Enumeration e = Logger.getRootLogger().getAllAppenders(); e.hasMoreElements();) {
+		for (Enumeration e = org.apache.log4j.Logger.getRootLogger().getAllAppenders(); e.hasMoreElements();) {
 			Appender appender = (Appender) e.nextElement();
 			if (appender instanceof ConsoleAppender) {
 				ConsoleAppender app = (ConsoleAppender) appender;
@@ -1619,16 +1627,16 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 			success = true;
 		}
 		catch (SecurityException e) {
-			log.error(e, e);
+			log.error(e.getMessage(), e);
 		}
 		catch (NoSuchFieldException e) {
-			log.error(e, e);
+			log.error(e.getMessage(), e);
 		}
 		catch (IllegalArgumentException e) {
-			log.error(e, e);
+			log.error(e.getMessage(), e);
 		}
 		catch (IllegalAccessException e) {
-			log.error(e, e);
+			log.error(e.getMessage(), e);
 		}
 		if(!success) {
 			super.refuseNewSessions(value);
@@ -1917,8 +1925,8 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 				// state.
 				if (shouldQuit) {
 					NSLog.err.appendln("Ran out of memory, killing this instance");
-					log.fatal("Ran out of memory, killing this instance");
-					log.fatal("Ran out of memory, killing this instance", throwable);
+					log.error("Ran out of memory, killing this instance");
+					log.error("Ran out of memory, killing this instance", throwable);
 				}
 			}
 			else {
@@ -2059,7 +2067,7 @@ public abstract class ERXApplication extends ERXAjaxApplication {
 	public WOResponse dispatchRequestImmediately(WORequest request) {
 		WOResponse response;
 		if (ERXApplication.requestHandlingLog.isDebugEnabled()) {
-			ERXApplication.requestHandlingLog.debug(request);
+			ERXApplication.requestHandlingLog.debug("{}", request);
 		}
 
 		try {
