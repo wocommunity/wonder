@@ -1,8 +1,8 @@
 open module org.wocommunity.wonder.vertxwoadaptor {
 	requires com.aayushatharva.brotli4j;
 	requires com.github.luben.zstd_jni;
-	requires org.bouncycastle.provider;
-	requires org.bouncycastle.pkix;
+	requires static org.bouncycastle.provider;
+	requires static org.bouncycastle.pkix;
 	requires io.netty.codec.compression;
 	requires io.netty.codec.http2;
 	requires transitive io.vertx.core;
